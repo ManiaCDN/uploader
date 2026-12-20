@@ -10,6 +10,14 @@ admin_review_download:
     path: /admin/review/download
     controller: App\Controller\Admin\ReviewController::download
 
+admin_review_preview:
+    path: /admin/review/preview
+    controller: App\Controller\Admin\PreviewController::show
+
+admin_review_preview_asset:
+    path: /admin/review/preview/asset
+    controller: App\Controller\Admin\PreviewController::asset
+
 admin_users:
     path: /admin/users
     controller: App\Controller\Admin\UsersController::show

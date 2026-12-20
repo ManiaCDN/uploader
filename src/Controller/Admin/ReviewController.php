@@ -14,6 +14,7 @@ use App\Entity\Path;
 use App\Service\BlockedFilesManager;
 use App\Service\FilesystemManager;
 use App\Service\Mailer;
+use App\Service\PreviewTypeResolver;
 use Ckr\Util\ArrayMerger;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
@@ -28,17 +29,20 @@ class ReviewController extends AbstractController
     private $fsm;
     private $authChecker;
     private $mailer;
+    private $previewTypeResolver;
 
     public function __construct(
             BlockedFilesManager $bfm,
             FilesystemManager $fsm,
             AuthorizationCheckerInterface $authChecker,
-            Mailer $mailer
+            Mailer $mailer,
+            PreviewTypeResolver $previewTypeResolver
     ) {
         $this->bfm = $bfm;
         $this->fsm = $fsm;
         $this->authChecker = $authChecker;
         $this->mailer = $mailer;
+        $this->previewTypeResolver = $previewTypeResolver;
     }
 
     public function show(Request $request)
@@ -57,8 +61,21 @@ class ReviewController extends AbstractController
             $tmp->fromString($path_raw);
             $list[] = $tmp;
         }
+        // map file paths to their supported preview type (if any)
+        $previewTypes = [];
+        foreach ($list as $item) {
+            if ($item->isDir() || !is_file($item->getAbsolutePath())) {
+                continue;
+            }
+            $previewType = $this->previewTypeResolver->resolve($item->getString());
+            if (null !== $previewType) {
+                $previewTypes[$item->getString()] = $previewType;
+            }
+        }
+
         return $this->render('admin/review/index.html.twig', [
             'list' => $list,
+            'preview_types' => $previewTypes,
         ]);
     }
     

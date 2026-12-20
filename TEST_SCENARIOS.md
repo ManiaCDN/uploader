@@ -23,6 +23,7 @@
 - Admin-only file download via `/admin/review/download`
 - CSRF protection on review form
 - Access restriction for non-admin users
+- Admin file preview (iteration 1): `Preview` column before `Download`, preview page for image/video/audio/text, inline asset endpoint with nosniff/no-store headers, unsupported types get no button (`AdminPreviewTest.php`)
 
 ### 4. LOC File Download Tests (`LocDownloadTest.php`)
 - ZIP file creation for .loc files (`maennchen/zipstream-php` via `BrowseController::downloadLocsAction`)

@@ -1,0 +1,32 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}Preview: {{ file }}{% endblock %}
+
+{% block body %}
+<div class="panel panel-default">
+    <div class="panel-heading">
+        <strong>{{ file }}</strong>
+        <a class="pull-right" href="{{ path('admin_review') }}">Back to review</a>
+    </div>
+    <div class="panel-body text-center">
+        {% if preview_type == 'image' %}
+            <img src="{{ path('admin_review_preview_asset', { file: file }) }}"
+                 style="max-width:100%;" alt="{{ file }}">
+        {% elseif preview_type == 'video' %}
+            <video controls playsinline preload="metadata"
+                   src="{{ path('admin_review_preview_asset', { file: file }) }}"
+                   style="max-width:100%;"></video>
+        {% elseif preview_type == 'audio' %}
+            <audio controls
+                   src="{{ path('admin_review_preview_asset', { file: file }) }}"></audio>
+        {% elseif preview_type == 'text' %}
+            {% if text_truncated %}
+                <div class="alert alert-warning">
+                    File truncated after 256 KiB.
+                </div>
+            {% endif %}
+            <pre class="text-left" style="white-space:pre-wrap; word-wrap:break-word;">{{ text }}</pre>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
