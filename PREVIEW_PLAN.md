@@ -1,6 +1,6 @@
 # Admin File Preview Plan
 
-Status: Iterations 1-2 implemented (ZIP entry previews included); Iterations 3-4 pending.
+Status: Iterations 1-3 implemented (ZIP entry previews and DDS->PNG conversion included); Iteration 4 (MUX/audio tags) pending.
 
 Goal: let the admin reviewer preview uploaded files from the admin review page on iPhone. Preview opens in the same tab from a `Preview` column placed second-to-last, immediately before `Download`; review radio/checkbox state is saved to `sessionStorage` before navigating and restored on return.
 
@@ -62,10 +62,11 @@ Likely service split:
    - `ZipPreviewService` (`ZipArchive` RDONLY) returns a per-request directory listing; `PreviewController::show()` renders it for `TYPE_ZIP`. Immediate subdirectories first, then files, natural case-insensitive sort; no file limit.
    - `?zip_path=` navigation with normalization (backslashes, duplicate slashes) and rejection of absolute paths / `..` segments; implicit and explicit directory entries supported; corrupt archives yield a 404.
    - Supported files inside the archive link to `?entry=<path>` and render the same preview types as regular uploads (image/video/audio/text); `?entry=` is normalized like `zip_path`, directories and unsupported types 404, and text entries are read capped at 256 KiB.
-   - `preview/asset?entry=` streams entry bytes via `ZipArchive::getStream()` without loading the whole entry into memory; Content-Type comes from an extension->MIME map.
+   - `preview/asset?entry=` streams entry bytes via `ZipArchive::getStream()` without loading the whole entry into memory; the entry is spooled to a temp file (auto-deleted after send) because `StreamedResponse` cannot be asserted under `KernelBrowser`, and Content-Type is sniffed via `finfo` like regular assets.
    - Limitation: `.zip` entries inside an archive are never previewable (no nested-archive recursion); they render as plain text in the listing.
-3. DDS -> PNG:
-   - Imagick blob conversion.
+3. DDS -> PNG: **implemented** (`AdminConvertedImagePreviewTest`).
+   - `dds` resolves to `TYPE_IMAGE`; `ImagePreviewConverter` (Imagick `readImage()` -> PNG blob, in memory) converts on asset request for both standalone files and ZIP entries.
+   - `ext-imagick` declared in `composer.json`; corrupt DDS yields a 404 on the asset endpoint.
 4. MUX -> OGG + audio tags:
    - MuxConvert + getID3 normalization for `mux/ogg/wav/mp3`.
 

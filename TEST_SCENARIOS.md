@@ -24,6 +24,7 @@
 - CSRF protection on review form
 - Access restriction for non-admin users
 - Admin file preview (iteration 1): `Preview` column before `Download`, preview page for image/video/audio/text, inline asset endpoint with nosniff/no-store headers, unsupported types get no button (`AdminPreviewTest.php`)
+- Admin file preview (iteration 3): DDS -> PNG conversion via Imagick (`ImagePreviewConverter`) for standalone files and ZIP entries; converted asset served as `image/png`, corrupt DDS 404s (`AdminConvertedImagePreviewTest.php`; real temp dir required for Imagick/ZipArchive)
 - Admin file preview (iteration 2): ZIP index preview via `ZipArchive` — root/subdirectory listing, implicit + explicit directory entries, `zip_path` navigation, traversal/absolute-path rejection, corrupt archive 404, non-admin forbidden; supported entries previewable via `?entry=` (image/video/audio/text, streamed asset endpoint, 256 KiB text cap), nested `.zip` entries excluded (`AdminZipPreviewTest.php`; uses a real temp dir because `ZipArchive` does not support `vfs://`)
 
 ### 4. LOC File Download Tests (`LocDownloadTest.php`)

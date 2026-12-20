@@ -13,6 +13,7 @@
 namespace App\Controller\Admin;
 
 use App\Entity\Path;
+use App\Service\ImagePreviewConverter;
 use App\Service\PreviewTypeResolver;
 use App\Service\ZipPreviewService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -34,15 +35,18 @@ class PreviewController extends AbstractController
     private AuthorizationCheckerInterface $authChecker;
     private PreviewTypeResolver $previewTypeResolver;
     private ZipPreviewService $zipPreviewService;
+    private ImagePreviewConverter $imagePreviewConverter;
 
     public function __construct(
         AuthorizationCheckerInterface $authChecker,
         PreviewTypeResolver $previewTypeResolver,
-        ZipPreviewService $zipPreviewService
+        ZipPreviewService $zipPreviewService,
+        ImagePreviewConverter $imagePreviewConverter
     ) {
         $this->authChecker = $authChecker;
         $this->previewTypeResolver = $previewTypeResolver;
         $this->zipPreviewService = $zipPreviewService;
+        $this->imagePreviewConverter = $imagePreviewConverter;
     }
 
     /**
@@ -119,6 +123,10 @@ class PreviewController extends AbstractController
         }
 
         $absolutePath = $path->getAbsolutePath();
+
+        if ($this->imagePreviewConverter->supportsConversion($path->getString())) {
+            return $this->convertedImageResponse($absolutePath, basename($path->getString()));
+        }
 
         $finfo = new \finfo(FILEINFO_MIME);
         $mimeType = $finfo->file($absolutePath) ?: 'application/octet-stream';
@@ -288,10 +296,18 @@ class PreviewController extends AbstractController
         // asserted nor captured. If a future Symfony version fixes this,
         // switching to StreamedResponse is a small change.
         $tempFile = $this->writeEntryToTempFile($stream, $context['archive']);
+        $filename = basename($context['path']);
+
+        if ($this->imagePreviewConverter->supportsConversion($context['path'])) {
+            try {
+                return $this->convertedImageResponse($tempFile, basename($context['path']));
+            } finally {
+                unlink($tempFile);
+            }
+        }
 
         $finfo = new \finfo(FILEINFO_MIME);
         $mimeType = $finfo->file($tempFile) ?: 'application/octet-stream';
-        $filename = basename($context['path']);
 
         $response = new BinaryFileResponse($tempFile);
         $response->deleteFileAfterSend();
@@ -301,20 +317,43 @@ class PreviewController extends AbstractController
     }
 
     /**
+     * Converts an image file to PNG and wraps the blob in an inline
+     * response.
+     *
+     * @param string $absolutePath path of the source image
+     * @param string $filename download filename hint
+     * @return Response
+     * @throws NotFoundHttpException when the conversion fails
+     */
+    private function convertedImageResponse(string $absolutePath, string $filename): Response
+    {
+        try {
+            $png = $this->imagePreviewConverter->convertToPng($absolutePath);
+        } catch (\RuntimeException $e) {
+            throw new NotFoundHttpException('Image conversion failed.', $e);
+        }
+
+        $response = new Response($png);
+        $this->setInlineHeaders($response, 'image/png', $filename);
+
+        return $response;
+    }
+
+    /**
      * Sets the headers shared by all inline preview assets.
      *
-     * @param BinaryFileResponse $response
+     * @param Response $response
      * @param string $mimeType
      * @param string $filename
      */
-    private function setInlineHeaders(BinaryFileResponse $response, string $mimeType, string $filename): void
+    private function setInlineHeaders(Response $response, string $mimeType, string $filename): void
     {
         $response->headers->set('Content-Type', $mimeType);
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('Cache-Control', 'private, no-store, must-revalidate');
-        $response->setContentDisposition(
-            ResponseHeaderBag::DISPOSITION_INLINE,
-            $filename
+        $response->headers->set(
+            'Content-Disposition',
+            $response->headers->makeDisposition(ResponseHeaderBag::DISPOSITION_INLINE, $filename)
         );
     }
 

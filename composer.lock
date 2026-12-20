@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2c4d12f511614ecb8cb08261e8ce5d1a",
+    "content-hash": "e98dac63d43b43e0acc78b162b760d2d",
     "packages": [
         {
             "name": "ckr/arraymerger",
@@ -11582,7 +11582,8 @@
         "php": "^7.4|^8.0",
         "ext-iconv": "*",
         "ext-fileinfo": "*",
-        "ext-zip": "*"
+        "ext-zip": "*",
+        "ext-imagick": "*"
     },
     "platform-dev": {},
     "plugin-api-version": "2.11.0"
