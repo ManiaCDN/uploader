@@ -2,7 +2,9 @@
 /**
  * Maps file extensions to the preview types supported by the admin
  * file preview feature. Iteration 1 covers native browser playback
- * (images, video, audio) and an escaped text viewer only.
+ * (images, video, audio) and an escaped text viewer; iteration 2
+ * adds a ZIP index. Converted formats (dds, mux, ...) are handled
+ * in later iterations.
  */
 
 namespace App\Service;
@@ -13,6 +15,7 @@ class PreviewTypeResolver
     public const TYPE_VIDEO = 'video';
     public const TYPE_AUDIO = 'audio';
     public const TYPE_TEXT = 'text';
+    public const TYPE_ZIP = 'zip';
 
     private const EXTENSION_MAP = [
         // native images
@@ -60,6 +63,9 @@ class PreviewTypeResolver
         'php' => self::TYPE_TEXT,
         'diff' => self::TYPE_TEXT,
         'patch' => self::TYPE_TEXT,
+
+        // archives
+        'zip' => self::TYPE_ZIP,
     ];
 
     /**

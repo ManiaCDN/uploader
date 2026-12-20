@@ -1,6 +1,6 @@
 # Admin File Preview Plan
 
-Status: Iteration 1 implemented; Iterations 2-4 pending.
+Status: Iterations 1-2 implemented (ZIP entry previews included); Iterations 3-4 pending.
 
 Goal: let the admin reviewer preview uploaded files from the admin review page on iPhone. Preview opens in the same tab from a `Preview` column placed second-to-last, immediately before `Download`; review radio/checkbox state is saved to `sessionStorage` before navigating and restored on return.
 
@@ -31,7 +31,7 @@ Goal: let the admin reviewer preview uploaded files from the admin review page o
 Notes:
 - `mp3`/`mp4` are included because browsers play them natively; `mp3` also gets tags because the audio service already exists.
 - `rar` gets no preview.
-- ZIP listing should be directory-oriented, default about 5 files per directory, with `zip_path` navigation and optional `limit`.
+- ZIP listing should be directory-oriented with `zip_path` navigation; no per-directory file limit. Supported files inside the archive can be previewed individually via `?entry=` (same preview types as regular uploads), except nested `.zip` entries which are not previewable to avoid recursion.
 
 ## Proposed architecture
 
@@ -58,8 +58,12 @@ Likely service split:
 1. Framework + free previews: **implemented** (`AdminPreviewTest`: 13 tests passing; full suite 35 tests passing; phpstan shows only pre-existing findings).
    - Routes, controller, resolver, preview template, review-table `Preview` column.
    - Native images, native video (`mp4/webm`), native audio playback (`mp3/wav/ogg`), simple escaped text viewer.
-2. ZIP index:
-   - `ZipArchive`-backed directory listing with `zip_path` navigation and per-directory limit.
+2. ZIP index + entry previews: **implemented** (`AdminZipPreviewTest`).
+   - `ZipPreviewService` (`ZipArchive` RDONLY) returns a per-request directory listing; `PreviewController::show()` renders it for `TYPE_ZIP`. Immediate subdirectories first, then files, natural case-insensitive sort; no file limit.
+   - `?zip_path=` navigation with normalization (backslashes, duplicate slashes) and rejection of absolute paths / `..` segments; implicit and explicit directory entries supported; corrupt archives yield a 404.
+   - Supported files inside the archive link to `?entry=<path>` and render the same preview types as regular uploads (image/video/audio/text); `?entry=` is normalized like `zip_path`, directories and unsupported types 404, and text entries are read capped at 256 KiB.
+   - `preview/asset?entry=` streams entry bytes via `ZipArchive::getStream()` without loading the whole entry into memory; Content-Type comes from an extension->MIME map.
+   - Limitation: `.zip` entries inside an archive are never previewable (no nested-archive recursion); they render as plain text in the listing.
 3. DDS -> PNG:
    - Imagick blob conversion.
 4. MUX -> OGG + audio tags:

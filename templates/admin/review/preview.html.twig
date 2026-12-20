@@ -1,24 +1,26 @@
+{% import "macros/bytes.html.twig" as bytes %}
+
 {% extends 'base.html.twig' %}
 
-{% block title %}Preview: {{ file }}{% endblock %}
+{% block title %}Preview: {{ file }}{% if entry %} / {{ entry }}{% endif %}{% endblock %}
 
 {% block body %}
 <div class="panel panel-default">
     <div class="panel-heading">
-        <strong>{{ file }}</strong>
+        <strong>{{ file }}{% if entry %} / {{ entry }}{% endif %}</strong>
         <a class="pull-right" href="{{ path('admin_review') }}">Back to review</a>
     </div>
     <div class="panel-body text-center">
         {% if preview_type == 'image' %}
-            <img src="{{ path('admin_review_preview_asset', { file: file }) }}"
-                 style="max-width:100%;" alt="{{ file }}">
+            <img src="{{ path('admin_review_preview_asset', asset_params) }}"
+                 style="max-width:100%;" alt="{{ entry ?: file }}">
         {% elseif preview_type == 'video' %}
             <video controls playsinline preload="metadata"
-                   src="{{ path('admin_review_preview_asset', { file: file }) }}"
+                   src="{{ path('admin_review_preview_asset', asset_params) }}"
                    style="max-width:100%;"></video>
         {% elseif preview_type == 'audio' %}
             <audio controls
-                   src="{{ path('admin_review_preview_asset', { file: file }) }}"></audio>
+                   src="{{ path('admin_review_preview_asset', asset_params) }}"></audio>
         {% elseif preview_type == 'text' %}
             {% if text_truncated %}
                 <div class="alert alert-warning">
@@ -26,6 +28,50 @@
                 </div>
             {% endif %}
             <pre class="text-left" style="white-space:pre-wrap; word-wrap:break-word;">{{ text }}</pre>
+        {% elseif preview_type == 'zip' %}
+            <div class="text-left" style="max-width: 40em; margin: 0 auto;">
+                <p>
+                    {% if zip_listing.parent is not null %}
+                        <a href="{{ path('admin_review_preview', { file: file, zip_path: zip_listing.parent }) }}">../</a>
+                    {% endif %}
+                    <strong>{{ zip_listing.path ?: '/' }}</strong>
+                </p>
+
+                {% if zip_listing.directories is not empty or zip_listing.files_total > 0 %}
+                    <table class="table table-condensed">
+                        <tbody>
+                            {% for dir in zip_listing.directories %}
+                                <tr>
+                                    <td>
+                                        <span class="glyphicon glyphicon-folder-close"></span>
+                                        <a href="{{ path('admin_review_preview', { file: file, zip_path: dir.path }) }}">{{ dir.name }}</a>
+                                    </td>
+                                    <td></td>
+                                    <td></td>
+                                </tr>
+                            {% endfor %}
+                            {% for item in zip_listing.files %}
+                                <tr>
+                                    <td>
+                                        <span class="glyphicon glyphicon-file"></span>
+                                        {% if item.preview_type %}
+                                            <a href="{{ path('admin_review_preview', { file: file, entry: item.path }) }}">{{ item.name }}</a>
+                                        {% else %}
+                                            {{ item.name }}
+                                        {% endif %}
+                                    </td>
+                                    <td>{{ bytes.humanReadableBytes(item.size) }}</td>
+                                    <td>{{ item.modified ? item.modified|date('Y-m-d H:i') : '' }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <div class="alert alert-info">
+                        This directory is empty.
+                    </div>
+                {% endif %}
+            </div>
         {% endif %}
     </div>
 </div>
