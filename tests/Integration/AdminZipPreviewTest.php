@@ -9,6 +9,7 @@ class AdminZipPreviewTest extends IntegrationTestCase
     private const ARCHIVE = 'testuser/archive.zip';
     private const IMPLICIT_ARCHIVE = 'testuser/implicit.zip';
     private const CORRUPT_ARCHIVE = 'testuser/broken.zip';
+    private const PLAIN_FILE = 'testuser/notes.txt';
 
     private string $tempDir;
 
@@ -24,12 +25,21 @@ class AdminZipPreviewTest extends IntegrationTestCase
         $this->blockedFilesPath = $this->tempDir . '/blocked_files.txt';
         $_ENV['BLOCKED_FILES_LIST'] = $this->blockedFilesPath;
 
-        // root: explicit dirs docs/ and src/, 9 files (8 numbered + readme.md)
+        // root: explicit dirs docs/ and src/, files of every preview kind
         $rootFiles = [];
         for ($i = 1; $i <= 8; $i++) {
             $rootFiles[sprintf('f%02d.txt', $i)] = 'content ' . $i;
         }
-        $rootFiles['readme.md'] = '# archive';
+        $rootFiles += [
+            'readme.md' => '# archive',
+            'pic.png' => 'fake png bytes',
+            'clip.mp4' => 'fake mp4 bytes',
+            'song.mp3' => 'fake mp3 bytes',
+            'page.html' => '<script>alert("x")</script><b>bold</b>',
+            'long.txt' => str_repeat('a', 300000),
+            'model.gbx' => 'fake gbx content',
+            'nested.zip' => 'PK not really a zip',
+        ];
 
         $this->createZip(self::ARCHIVE, $rootFiles + [
             'docs/readme.txt' => 'docs readme',
@@ -45,11 +55,13 @@ class AdminZipPreviewTest extends IntegrationTestCase
         ]);
 
         file_put_contents($this->tempDir . '/' . self::CORRUPT_ARCHIVE, 'this is not a zip archive');
+        file_put_contents($this->tempDir . '/' . self::PLAIN_FILE, 'plain text file');
 
         file_put_contents($this->blockedFilesPath, implode("\n", [
             self::ARCHIVE,
             self::IMPLICIT_ARCHIVE,
             self::CORRUPT_ARCHIVE,
+            self::PLAIN_FILE,
         ]));
     }
 
@@ -105,10 +117,19 @@ class AdminZipPreviewTest extends IntegrationTestCase
             $this->assertStringContainsString('zip_path=' . $dir, $content);
         }
 
-        // default limit of 5 files with truncation notice
-        $this->assertStringContainsString('f05.txt', $content);
-        $this->assertStringNotContainsString('f06.txt', $content);
-        $this->assertStringContainsString('Showing 5 of 9 files', $content);
+        // all files are listed, there is no limit anymore
+        $this->assertStringContainsString('f08.txt', $content);
+        $this->assertStringNotContainsString('Showing', $content);
+        $this->assertStringNotContainsString('name="limit"', $content);
+
+        // supported files link to the entry preview, unsupported ones do not
+        foreach (['f01.txt', 'readme.md', 'pic.png', 'clip.mp4', 'song.mp3', 'page.html', 'long.txt'] as $name) {
+            $this->assertStringContainsString('entry=' . $name, $content, 'Missing entry link for ' . $name);
+        }
+        $this->assertStringNotContainsString('entry=model.gbx', $content);
+        $this->assertStringNotContainsString('entry=nested.zip', $content);
+        $this->assertStringContainsString('model.gbx', $content);
+        $this->assertStringContainsString('nested.zip', $content);
 
         // human-readable sizes are rendered
         $this->assertStringContainsString(' B', $content);
@@ -129,6 +150,7 @@ class AdminZipPreviewTest extends IntegrationTestCase
         // docs contains guide.txt, readme.txt and the deep/ directory
         $this->assertStringContainsString('guide.txt', $content);
         $this->assertStringContainsString('readme.txt', $content);
+        $this->assertStringContainsString('entry=docs/guide.txt', $content);
         $this->assertStringContainsString('zip_path=docs/deep', $content);
         $this->assertStringNotContainsString('f01.txt', $content);
 
@@ -139,10 +161,11 @@ class AdminZipPreviewTest extends IntegrationTestCase
         $this->client->request('GET', '/admin/review/preview', [
             'file' => self::ARCHIVE,
             'zip_path' => 'docs/deep',
-            'limit' => 5,
         ]);
         $this->assertResponseIsSuccessful();
-        $this->assertStringContainsString('nested.txt', $this->client->getResponse()->getContent());
+        $content = $this->client->getResponse()->getContent();
+        $this->assertStringContainsString('nested.txt', $content);
+        $this->assertStringContainsString('entry=docs/deep/nested.txt', $content);
     }
 
     public function testZipPreviewHandlesImplicitDirectories()
@@ -185,44 +208,218 @@ class AdminZipPreviewTest extends IntegrationTestCase
         $this->assertStringContainsString('This directory is empty', $this->client->getResponse()->getContent());
     }
 
-    public function testZipPreviewLimitParameter()
+    public function testZipEntryPreviewRendersImage()
     {
         $this->givenLoggedInAdminuser();
 
-        // explicit limit shows all 9 root files
         $this->client->request('GET', '/admin/review/preview', [
             'file' => self::ARCHIVE,
-            'limit' => 100,
+            'entry' => 'pic.png',
+        ]);
+
+        $this->assertResponseIsSuccessful();
+        $content = $this->client->getResponse()->getContent();
+
+        // heading shows archive and entry, image uses the entry asset url
+        $this->assertStringContainsString(self::ARCHIVE, $content);
+        $this->assertStringContainsString('pic.png', $content);
+        $this->assertSelectorExists('img[src*="entry=pic.png"]');
+    }
+
+    public function testZipEntryPreviewRendersVideoAndAudio()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->client->request('GET', '/admin/review/preview', [
+            'file' => self::ARCHIVE,
+            'entry' => 'clip.mp4',
+        ]);
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorExists('video[src*="entry=clip.mp4"]');
+
+        $this->client->request('GET', '/admin/review/preview', [
+            'file' => self::ARCHIVE,
+            'entry' => 'song.mp3',
+        ]);
+        $this->assertResponseIsSuccessful();
+        $this->assertSelectorExists('audio[src*="entry=song.mp3"]');
+    }
+
+    public function testZipEntryAssetStreamsBytesWithSecurityHeaders()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->client->request('GET', '/admin/review/preview/asset', [
+            'file' => self::ARCHIVE,
+            'entry' => 'pic.png',
+        ]);
+
+        $response = $this->client->getResponse();
+        $this->assertResponseIsSuccessful();
+        // StreamedResponse::getContent() is false; the KernelBrowser buffers
+        // the streamed body into the internal response instead
+        $this->assertSame('fake png bytes', $this->client->getInternalResponse()->getContent());
+        $this->assertSame('image/png', $response->headers->get('content-type'));
+        $this->assertStringContainsString('inline', $response->headers->get('content-disposition'));
+        $this->assertSame('nosniff', $response->headers->get('x-content-type-options'));
+        $this->assertStringContainsString('no-store', $response->headers->get('cache-control'));
+        $this->assertStringContainsString('private', $response->headers->get('cache-control'));
+    }
+
+    public function testZipEntryAssetStreamsNestedPath()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->client->request('GET', '/admin/review/preview/asset', [
+            'file' => self::ARCHIVE,
+            'entry' => 'docs/guide.txt',
+        ]);
+
+        $this->assertResponseIsSuccessful();
+        // text entries are still served as assets with a fallback MIME type
+        $this->assertSame('docs guide', $this->client->getInternalResponse()->getContent());
+    }
+
+    public function testZipEntryPreviewRendersEscapedTruncatedText()
+    {
+        $this->givenLoggedInAdminuser();
+
+        // html entry is escaped like a regular text preview
+        $this->client->request('GET', '/admin/review/preview', [
+            'file' => self::ARCHIVE,
+            'entry' => 'page.html',
         ]);
         $this->assertResponseIsSuccessful();
         $content = $this->client->getResponse()->getContent();
-        $this->assertStringContainsString('f08.txt', $content);
-        $this->assertStringNotContainsString('Showing 5 of 9 files', $content);
+        $this->assertStringNotContainsString('<script>alert', $content);
+        $this->assertStringContainsString('&lt;script&gt;', $content);
+        $this->assertSelectorExists('pre');
 
-        // small limit truncates again
+        // oversized text entry is truncated at 256 KiB
         $this->client->request('GET', '/admin/review/preview', [
             'file' => self::ARCHIVE,
-            'limit' => 2,
+            'entry' => 'long.txt',
         ]);
         $this->assertResponseIsSuccessful();
         $content = $this->client->getResponse()->getContent();
-        $this->assertStringContainsString('Showing 2 of 9 files', $content);
-        $this->assertStringNotContainsString('f03.txt', $content);
+        $this->assertStringContainsString('File truncated', $content);
+        $this->assertLessThan(300000, strlen($content));
+    }
 
-        // out-of-range limits are clamped to 1..100
+    public function testZipEntryPreviewRejectsUnsupportedType()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
         $this->client->request('GET', '/admin/review/preview', [
             'file' => self::ARCHIVE,
-            'limit' => 0,
+            'entry' => 'model.gbx',
         ]);
-        $this->assertResponseIsSuccessful();
-        $this->assertStringContainsString('Showing 1 of 9 files', $this->client->getResponse()->getContent());
+    }
+
+    public function testZipEntryPreviewRejectsNestedZip()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
 
         $this->client->request('GET', '/admin/review/preview', [
             'file' => self::ARCHIVE,
-            'limit' => 'abc',
+            'entry' => 'nested.zip',
         ]);
-        $this->assertResponseIsSuccessful();
-        $this->assertStringContainsString('Showing 5 of 9 files', $this->client->getResponse()->getContent());
+    }
+
+    public function testZipEntryPreviewRejectsMissingEntry()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
+        $this->client->request('GET', '/admin/review/preview', [
+            'file' => self::ARCHIVE,
+            'entry' => 'does/not/exist.txt',
+        ]);
+    }
+
+    public function testZipEntryPreviewRejectsDirectory()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
+        $this->client->request('GET', '/admin/review/preview', [
+            'file' => self::ARCHIVE,
+            'entry' => 'docs',
+        ]);
+    }
+
+    public function testZipEntryPreviewRejectsParentTraversal()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
+        $this->client->request('GET', '/admin/review/preview', [
+            'file' => self::ARCHIVE,
+            'entry' => '../outside.txt',
+        ]);
+    }
+
+    public function testZipEntryPreviewRejectsAbsolutePath()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
+        $this->client->request('GET', '/admin/review/preview', [
+            'file' => self::ARCHIVE,
+            'entry' => '/etc/passwd.txt',
+        ]);
+    }
+
+    public function testZipEntryPreviewRejectsNonZipOuterFile()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
+        $this->client->request('GET', '/admin/review/preview', [
+            'file' => self::PLAIN_FILE,
+            'entry' => 'whatever.txt',
+        ]);
+    }
+
+    public function testZipEntryAssetRejectsUnsupportedAndNestedZip()
+    {
+        $this->givenLoggedInAdminuser();
+
+        foreach (['model.gbx', 'nested.zip'] as $entry) {
+            try {
+                $this->client->request('GET', '/admin/review/preview/asset', [
+                    'file' => self::ARCHIVE,
+                    'entry' => $entry,
+                ]);
+                $this->fail('Expected NotFoundHttpException for entry ' . $entry);
+            } catch (\Symfony\Component\HttpKernel\Exception\NotFoundHttpException $e) {
+                // expected
+            }
+        }
+
+        $this->addToAssertionCount(1);
+    }
+
+    public function testZipEntryAssetForbiddenForNonAdmin()
+    {
+        $this->givenLoggedInUser();
+
+        // test env has no error controller, so the exception is rethrown
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException::class);
+
+        $this->client->request('GET', '/admin/review/preview/asset', [
+            'file' => self::ARCHIVE,
+            'entry' => 'pic.png',
+        ]);
     }
 
     public function testZipPreviewRejectsParentTraversal()

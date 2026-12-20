@@ -4,8 +4,10 @@
  *
  * Iteration 1 serves native browser previews (images, video, audio)
  * plus an escaped, truncated text viewer. Iteration 2 adds a
- * read-only ZIP directory index. Converted formats (dds, mux, ...)
- * are handled in later iterations.
+ * read-only ZIP directory index; supported files inside an archive
+ * can be previewed via the "entry" parameter (nested .zip entries
+ * excluded). Converted formats (dds, mux, ...) are handled in later
+ * iterations.
  */
 
 namespace App\Controller\Admin;
@@ -44,9 +46,11 @@ class PreviewController extends AbstractController
     }
 
     /**
-     * Renders the HTML preview page for a single file.
+     * Renders the HTML preview page for a single file, or for a single
+     * entry inside a ZIP archive when "entry" is given.
      *
-     * @param Request $request expects a "file" query parameter
+     * @param Request $request expects a "file" query parameter and an
+     *                         optional "entry"/"zip_path" parameter
      * @return Response
      */
     public function show(Request $request): Response
@@ -54,6 +58,12 @@ class PreviewController extends AbstractController
         $this->denyNonAdmin();
 
         $path = $this->resolveFilePath($request);
+        $entry = $request->query->get('entry');
+
+        if (null !== $entry) {
+            return $this->showZipEntry($path, $entry);
+        }
+
         $previewType = $this->resolvePreviewType($path);
 
         $text = null;
@@ -68,24 +78,27 @@ class PreviewController extends AbstractController
             $zipPath = $query['zip_path'] ?? '';
             $zipListing = $this->loadZipListing(
                 $path,
-                $request,
                 is_string($zipPath) ? $zipPath : ''
             );
         }
 
         return $this->render('admin/review/preview.html.twig', [
             'file' => $path->getString(),
+            'entry' => null,
             'preview_type' => $previewType,
             'text' => $text,
             'text_truncated' => $textTruncated,
             'zip_listing' => $zipListing,
+            'asset_params' => ['file' => $path->getString()],
         ]);
     }
 
     /**
-     * Serves the file itself inline so media elements can load it.
+     * Serves the file itself - or a single entry of a ZIP archive -
+     * inline so media elements can load it.
      *
-     * @param Request $request expects a "file" query parameter
+     * @param Request $request expects a "file" query parameter and an
+     *                         optional "entry" parameter
      * @return Response
      */
     public function asset(Request $request): Response
@@ -93,6 +106,12 @@ class PreviewController extends AbstractController
         $this->denyNonAdmin();
 
         $path = $this->resolveFilePath($request);
+        $entry = $request->query->get('entry');
+
+        if (null !== $entry) {
+            return $this->streamZipEntryAsset($path, $entry);
+        }
+
         $this->resolvePreviewType($path);
 
         $absolutePath = $path->getAbsolutePath();
@@ -170,19 +189,17 @@ class PreviewController extends AbstractController
      * Loads the ZIP directory listing for the preview page.
      *
      * @param Path $path validated path of the archive
-     * @param Request $request current request, used for the "limit" parameter
      * @param string $zipPath requested directory inside the archive
      * @return array directory listing from ZipPreviewService
      * @throws NotFoundHttpException for unsafe zip_path values or
      *                               unreadable/corrupt archives
      */
-    private function loadZipListing(Path $path, Request $request, string $zipPath): array
+    private function loadZipListing(Path $path, string $zipPath): array
     {
         try {
             return $this->zipPreviewService->getDirectoryListing(
                 $path->getAbsolutePath(),
-                $zipPath,
-                $this->resolveZipLimit($request)
+                $zipPath
             );
         } catch (\InvalidArgumentException $e) {
             throw new NotFoundHttpException('Invalid ZIP path.', $e);
@@ -192,25 +209,181 @@ class PreviewController extends AbstractController
     }
 
     /**
-     * Reads and clamps the "limit" query parameter for ZIP listings.
+     * Renders the preview page for a single file entry inside a ZIP
+     * archive. Uses the same preview types as regular uploads;
+     * unsupported entries and nested .zip archives are rejected.
      *
-     * @param Request $request
-     * @return int between 1 and ZipPreviewService::MAX_LIMIT
+     * @param Path $path validated path of the archive
+     * @param mixed $entry raw "entry" query parameter
+     * @return Response
+     * @throws NotFoundHttpException
      */
-    private function resolveZipLimit(Request $request): int
+    private function showZipEntry(Path $path, $entry): Response
     {
-        $limit = $request->query->get('limit');
+        $context = $this->resolveZipEntry($path, $entry);
 
-        if (null === $limit) {
-            return ZipPreviewService::DEFAULT_LIMIT;
+        $text = null;
+        $textTruncated = false;
+        try {
+            $archive = $context['archive'];
+            if (PreviewTypeResolver::TYPE_TEXT === $context['preview_type']) {
+                try {
+                    [$text, $textTruncated] = $this->zipPreviewService->readEntryText(
+                        $archive,
+                        $context['index'],
+                        self::TEXT_PREVIEW_MAX_BYTES
+                    );
+                } catch (\RuntimeException $e) {
+                    throw new NotFoundHttpException('ZIP entry not readable.', $e);
+                }
+            }
+        } finally {
+            $context['archive']->close();
         }
 
-        $limit = filter_var($limit, FILTER_VALIDATE_INT);
-        if (false === $limit) {
-            return ZipPreviewService::DEFAULT_LIMIT;
+        return $this->render('admin/review/preview.html.twig', [
+            'file' => $path->getString(),
+            'entry' => $context['path'],
+            'preview_type' => $context['preview_type'],
+            'text' => $text,
+            'text_truncated' => $textTruncated,
+            'zip_listing' => null,
+            'asset_params' => [
+                'file' => $path->getString(),
+                'entry' => $context['path'],
+            ],
+        ]);
+    }
+
+    /**
+     * Streams a single file entry of a ZIP archive inline. The entry
+     * bytes are copied from the archive stream to a temporary file and
+     * served from there, so they are never loaded into memory as a
+     * whole.
+     *
+     * @param Path $path validated path of the archive
+     * @param mixed $entry raw "entry" query parameter
+     * @return Response
+     * @throws NotFoundHttpException
+     */
+    private function streamZipEntryAsset(Path $path, $entry): Response
+    {
+        $context = $this->resolveZipEntry($path, $entry);
+
+        $stream = $this->zipPreviewService->getEntryStream(
+            $context['archive'],
+            $context['index']
+        );
+        if (false === $stream) {
+            $context['archive']->close();
+            throw new NotFoundHttpException('ZIP entry not readable.');
         }
 
-        return max(1, min(ZipPreviewService::MAX_LIMIT, (int) $limit));
+        // The entry is copied to a temp file so it can be served through
+        // BinaryFileResponse without loading it into memory; the file is
+        // deleted automatically after the response is sent.
+        //
+        // StreamedResponse would avoid the temp file entirely and streams
+        // correctly in production, but Symfony's StreamedResponseListener
+        // flushes the content during kernel.response, which bypasses the
+        // KernelBrowser output buffer in tests - the body can neither be
+        // asserted nor captured. If a future Symfony version fixes this,
+        // switching to StreamedResponse is a small change.
+        $tempFile = $this->writeEntryToTempFile($stream, $context['archive']);
+
+        $mimeType = $this->zipPreviewService->mimeTypeFor($context['path']);
+        $filename = basename($context['path']);
+
+        $response = new BinaryFileResponse($tempFile);
+        $response->deleteFileAfterSend();
+        $response->headers->set('Content-Type', $mimeType);
+        $response->headers->set('X-Content-Type-Options', 'nosniff');
+        $response->headers->set('Cache-Control', 'private, no-store, must-revalidate');
+        $response->setContentDisposition(
+            ResponseHeaderBag::DISPOSITION_INLINE,
+            $filename
+        );
+
+        return $response;
+    }
+
+    /**
+     * Copies an entry stream into a temporary file, then closes the
+     * stream and the archive.
+     *
+     * @param resource $stream readable stream of the entry
+     * @param \ZipArchive $archive opened archive the stream belongs to
+     * @return string path of the temporary file
+     * @throws \RuntimeException when the temp file cannot be created
+     */
+    private function writeEntryToTempFile($stream, \ZipArchive $archive): string
+    {
+        $tempFile = tempnam(sys_get_temp_dir(), 'zip_entry_');
+        if (false === $tempFile) {
+            fclose($stream);
+            $archive->close();
+            throw new \RuntimeException('Cannot create temporary file for ZIP entry.');
+        }
+
+        $handle = fopen($tempFile, 'wb');
+        if (false === $handle) {
+            fclose($stream);
+            $archive->close();
+            unlink($tempFile);
+            throw new \RuntimeException('Cannot write temporary file for ZIP entry.');
+        }
+
+        stream_copy_to_stream($stream, $handle);
+        fclose($handle);
+        fclose($stream);
+        $archive->close();
+
+        return $tempFile;
+    }
+
+    /**
+     * Validates the outer file as a ZIP archive, resolves and opens the
+     * requested entry and determines its preview type.
+     *
+     * @param Path $path validated path of the outer file
+     * @param mixed $entry raw "entry" query parameter
+     * @return array{archive: \ZipArchive, index: int, path: string, preview_type: string}
+     * @throws NotFoundHttpException
+     */
+    private function resolveZipEntry(Path $path, $entry): array
+    {
+        if (!is_string($entry)) {
+            throw new NotFoundHttpException('Invalid ZIP entry parameter.');
+        }
+
+        if (PreviewTypeResolver::TYPE_ZIP !== $this->previewTypeResolver->resolve($path->getString())) {
+            throw new NotFoundHttpException('Entries are only supported for ZIP archives.');
+        }
+
+        try {
+            $context = $this->zipPreviewService->openEntry(
+                $path->getAbsolutePath(),
+                $entry
+            );
+        } catch (\InvalidArgumentException $e) {
+            throw new NotFoundHttpException('Invalid ZIP entry.', $e);
+        } catch (\RuntimeException $e) {
+            throw new NotFoundHttpException('Not a readable ZIP archive.', $e);
+        }
+
+        // only the basename matters for the preview type; nested .zip
+        // entries resolve to TYPE_ZIP and are rejected to avoid recursion
+        $previewType = $this->previewTypeResolver->resolve(
+            basename($context['path'])
+        );
+        if (null === $previewType || PreviewTypeResolver::TYPE_ZIP === $previewType) {
+            $context['archive']->close();
+            throw new NotFoundHttpException('Preview not supported for this ZIP entry.');
+        }
+
+        $context['preview_type'] = $previewType;
+
+        return $context;
     }
 
     /**

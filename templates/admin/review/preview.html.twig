@@ -2,25 +2,25 @@
 
 {% extends 'base.html.twig' %}
 
-{% block title %}Preview: {{ file }}{% endblock %}
+{% block title %}Preview: {{ file }}{% if entry %} / {{ entry }}{% endif %}{% endblock %}
 
 {% block body %}
 <div class="panel panel-default">
     <div class="panel-heading">
-        <strong>{{ file }}</strong>
+        <strong>{{ file }}{% if entry %} / {{ entry }}{% endif %}</strong>
         <a class="pull-right" href="{{ path('admin_review') }}">Back to review</a>
     </div>
     <div class="panel-body text-center">
         {% if preview_type == 'image' %}
-            <img src="{{ path('admin_review_preview_asset', { file: file }) }}"
-                 style="max-width:100%;" alt="{{ file }}">
+            <img src="{{ path('admin_review_preview_asset', asset_params) }}"
+                 style="max-width:100%;" alt="{{ entry ?: file }}">
         {% elseif preview_type == 'video' %}
             <video controls playsinline preload="metadata"
-                   src="{{ path('admin_review_preview_asset', { file: file }) }}"
+                   src="{{ path('admin_review_preview_asset', asset_params) }}"
                    style="max-width:100%;"></video>
         {% elseif preview_type == 'audio' %}
             <audio controls
-                   src="{{ path('admin_review_preview_asset', { file: file }) }}"></audio>
+                   src="{{ path('admin_review_preview_asset', asset_params) }}"></audio>
         {% elseif preview_type == 'text' %}
             {% if text_truncated %}
                 <div class="alert alert-warning">
@@ -32,7 +32,7 @@
             <div class="text-left" style="max-width: 40em; margin: 0 auto;">
                 <p>
                     {% if zip_listing.parent is not null %}
-                        <a href="{{ path('admin_review_preview', { file: file, zip_path: zip_listing.parent, limit: zip_listing.limit }) }}">../</a>
+                        <a href="{{ path('admin_review_preview', { file: file, zip_path: zip_listing.parent }) }}">../</a>
                     {% endif %}
                     <strong>{{ zip_listing.path ?: '/' }}</strong>
                 </p>
@@ -44,19 +44,24 @@
                                 <tr>
                                     <td>
                                         <span class="glyphicon glyphicon-folder-close"></span>
-                                        <a href="{{ path('admin_review_preview', { file: file, zip_path: dir.path, limit: zip_listing.limit }) }}">{{ dir.name }}</a>
+                                        <a href="{{ path('admin_review_preview', { file: file, zip_path: dir.path }) }}">{{ dir.name }}</a>
                                     </td>
                                     <td></td>
                                     <td></td>
                                 </tr>
                             {% endfor %}
-                            {% for entry in zip_listing.files %}
+                            {% for item in zip_listing.files %}
                                 <tr>
                                     <td>
-                                        <span class="glyphicon glyphicon-file"></span> {{ entry.name }}
+                                        <span class="glyphicon glyphicon-file"></span>
+                                        {% if item.preview_type %}
+                                            <a href="{{ path('admin_review_preview', { file: file, entry: item.path }) }}">{{ item.name }}</a>
+                                        {% else %}
+                                            {{ item.name }}
+                                        {% endif %}
                                     </td>
-                                    <td>{{ bytes.humanReadableBytes(entry.size) }}</td>
-                                    <td>{{ entry.modified ? entry.modified|date('Y-m-d H:i') : '' }}</td>
+                                    <td>{{ bytes.humanReadableBytes(item.size) }}</td>
+                                    <td>{{ item.modified ? item.modified|date('Y-m-d H:i') : '' }}</td>
                                 </tr>
                             {% endfor %}
                         </tbody>
@@ -66,26 +71,6 @@
                         This directory is empty.
                     </div>
                 {% endif %}
-
-                {% if zip_listing.has_more %}
-                    <div class="alert alert-info">
-                        Showing {{ zip_listing.files_shown }} of {{ zip_listing.files_total }} files.
-                        <a href="{{ path('admin_review_preview', { file: file, zip_path: zip_listing.path, limit: zip_listing.limit * 5 }) }}">Show more</a>
-                    </div>
-                {% endif %}
-
-                <form method="get" action="{{ path('admin_review_preview') }}" class="form-inline">
-                    <input type="hidden" name="file" value="{{ file }}">
-                    {% if zip_listing.path != '' %}
-                        <input type="hidden" name="zip_path" value="{{ zip_listing.path }}">
-                    {% endif %}
-                    <div class="form-group">
-                        <label for="zip-limit">Files per directory</label>
-                        <input type="number" class="form-control input-sm" id="zip-limit" name="limit"
-                               min="1" max="100" value="{{ zip_listing.limit }}">
-                    </div>
-                    <button type="submit" class="btn btn-default btn-sm">Apply</button>
-                </form>
             </div>
         {% endif %}
     </div>
