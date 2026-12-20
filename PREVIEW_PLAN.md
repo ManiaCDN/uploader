@@ -1,6 +1,6 @@
 # Admin File Preview Plan
 
-Status: Iterations 1-3 implemented (ZIP entry previews and DDS->PNG conversion included); Iteration 4 (MUX/audio tags) pending.
+Status: all iterations implemented (native media, text, ZIP index + entry previews, DDS->PNG, MUX->OGG + audio tags).
 
 Goal: let the admin reviewer preview uploaded files from the admin review page on iPhone. Preview opens in the same tab from a `Preview` column placed second-to-last, immediately before `Download`; review radio/checkbox state is saved to `sessionStorage` before navigating and restored on return.
 
@@ -67,8 +67,10 @@ Likely service split:
 3. DDS -> PNG: **implemented** (`AdminConvertedImagePreviewTest`).
    - `dds` resolves to `TYPE_IMAGE`; `ImagePreviewConverter` (Imagick `readImage()` -> PNG blob, in memory) converts on asset request for both standalone files and ZIP entries.
    - `ext-imagick` declared in `composer.json`; corrupt DDS yields a 404 on the asset endpoint.
-4. MUX -> OGG + audio tags:
-   - MuxConvert + getID3 normalization for `mux/ogg/wav/mp3`.
+4. MUX -> OGG + audio tags: **implemented** (`AdminAudioPreviewTest`).
+   - `mux` resolves to `TYPE_AUDIO`; `AudioPreviewService` converts via `askuri/muxconvert` (`MuxConvert::mux2ogg()`) and extracts normalized tags/tech info via `james-heinrich/getid3` for `mux/ogg/wav/mp3`.
+   - `getID3::analyze()` accepts a stream resource but needs an explicit filesize argument for streams; converted MUX is analyzed through `php://temp`.
+   - Works for ZIP entries too: entry streams are copied to `php://temp` for analysis, and `mux` entries are converted on the asset endpoint like standalone files.
 
 ## Key existing files
 
