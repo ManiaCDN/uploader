@@ -410,6 +410,15 @@ class AdminZipPreviewTest extends IntegrationTestCase
         $this->addToAssertionCount(1);
     }
 
+    public function testZipAssetWithoutEntryIsRejected()
+    {
+        $this->givenLoggedInAdminuser();
+
+        $this->expectException(\Symfony\Component\HttpKernel\Exception\NotFoundHttpException::class);
+
+        $this->client->request('GET', '/admin/review/preview/asset', ['file' => self::ARCHIVE]);
+    }
+
     public function testZipEntryAssetForbiddenForNonAdmin()
     {
         $this->givenLoggedInUser();

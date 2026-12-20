@@ -37,7 +37,7 @@
                     <strong>{{ zip_listing.path ?: '/' }}</strong>
                 </p>
 
-                {% if zip_listing.directories is not empty or zip_listing.files_total > 0 %}
+                {% if zip_listing.directories is not empty or zip_listing.files is not empty %}
                     <table class="table table-condensed">
                         <tbody>
                             {% for dir in zip_listing.directories %}
