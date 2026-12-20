@@ -14,6 +14,7 @@
                 <th>Size</th>
                 <th>Approved</th>
                 <th>Delete</th>
+                <th>Preview</th>
                 <th>Download</th>
             </tr>
         </thead>
@@ -40,6 +41,15 @@
                     <!-- delete -->
                     <td>
                         <input type="checkbox" class="delete-marker-noncss" name="delete[{{ filepath }}]" value="true">
+                    </td>
+
+                    <!-- preview -->
+                    <td>
+                        {% if preview_types[filepath] is defined %}
+                            <a style="display:block; width:100%;"
+                                href="{{ path('admin_review_preview') }}?file={{ filepath|url_encode }}"
+                            >Preview</a>
+                        {% endif %}
                     </td>
 
                     <!-- download -->
@@ -87,6 +97,72 @@ function toggleDelete(source) {
         checkboxes[i].checked = source.checked;
     }
 }
+
+function saveReviewState() {
+    const state = {};
+    document.querySelectorAll('input[type="radio"][name^="block["], input[type="checkbox"][name^="delete["]').forEach(function (input) {
+        if (input.type === 'radio') {
+            if (input.checked) {
+                state[input.name] = input.value;
+            }
+        } else {
+            state[input.name] = input.checked;
+        }
+    });
+
+    try {
+        sessionStorage.setItem('adminReviewFormState', JSON.stringify(state));
+    } catch (e) {
+        // sessionStorage may be unavailable; preview still works without state restore
+    }
+}
+
+function restoreReviewState() {
+    let raw;
+    try {
+        raw = sessionStorage.getItem('adminReviewFormState');
+    } catch (e) {
+        return;
+    }
+    if (!raw) {
+        return;
+    }
+
+    let state;
+    try {
+        state = JSON.parse(raw);
+    } catch (e) {
+        return;
+    }
+
+    const radios = {};
+    document.querySelectorAll('input[type="radio"][name^="block["]').forEach(function (input) {
+        if (!radios[input.name]) {
+            radios[input.name] = [];
+        }
+        radios[input.name].push(input);
+    });
+
+    Object.keys(radios).forEach(function (name) {
+        const wanted = state[name] !== undefined ? state[name] : 'true';
+        radios[name].forEach(function (input) {
+            input.checked = input.value === wanted;
+        });
+    });
+
+    document.querySelectorAll('input[type="checkbox"][name^="delete["]').forEach(function (input) {
+        input.checked = state[input.name] === true;
+    });
+}
+
+document.addEventListener('click', function (event) {
+    const link = event.target.closest('a[href*="/admin/review/preview"]');
+    if (link) {
+        saveReviewState();
+    }
+});
+
+restoreReviewState();
 </script>
 
 {% endblock %}
