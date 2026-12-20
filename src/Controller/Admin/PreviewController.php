@@ -291,7 +291,8 @@ class PreviewController extends AbstractController
         // switching to StreamedResponse is a small change.
         $tempFile = $this->writeEntryToTempFile($stream, $context['archive']);
 
-        $mimeType = $this->zipPreviewService->mimeTypeFor($context['path']);
+        $finfo = new \finfo(FILEINFO_MIME);
+        $mimeType = $finfo->file($tempFile) ?: 'application/octet-stream';
         $filename = basename($context['path']);
 
         $response = new BinaryFileResponse($tempFile);

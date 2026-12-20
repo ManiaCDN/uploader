@@ -10,6 +10,7 @@ class AdminZipPreviewTest extends IntegrationTestCase
     private const IMPLICIT_ARCHIVE = 'testuser/implicit.zip';
     private const CORRUPT_ARCHIVE = 'testuser/broken.zip';
     private const PLAIN_FILE = 'testuser/notes.txt';
+    private const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
     private string $tempDir;
 
@@ -32,7 +33,7 @@ class AdminZipPreviewTest extends IntegrationTestCase
         }
         $rootFiles += [
             'readme.md' => '# archive',
-            'pic.png' => 'fake png bytes',
+            'pic.png' => base64_decode(self::PNG_BASE64),
             'clip.mp4' => 'fake mp4 bytes',
             'song.mp3' => 'fake mp3 bytes',
             'page.html' => '<script>alert("x")</script><b>bold</b>',
@@ -256,10 +257,10 @@ class AdminZipPreviewTest extends IntegrationTestCase
 
         $response = $this->client->getResponse();
         $this->assertResponseIsSuccessful();
-        // StreamedResponse::getContent() is false; the KernelBrowser buffers
-        // the streamed body into the internal response instead
-        $this->assertSame('fake png bytes', $this->client->getInternalResponse()->getContent());
-        $this->assertSame('image/png', $response->headers->get('content-type'));
+        // BinaryFileResponse::getContent() is false; the KernelBrowser buffers
+        // the file body into the internal response instead
+        $this->assertSame(base64_decode(self::PNG_BASE64), $this->client->getInternalResponse()->getContent());
+        $this->assertStringStartsWith('image/png', $response->headers->get('content-type'));
         $this->assertStringContainsString('inline', $response->headers->get('content-disposition'));
         $this->assertSame('nosniff', $response->headers->get('x-content-type-options'));
         $this->assertStringContainsString('no-store', $response->headers->get('cache-control'));

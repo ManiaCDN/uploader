@@ -13,31 +13,6 @@ namespace App\Service;
 
 class ZipPreviewService
 {
-    /**
-     * Extension -> MIME type map used for ZIP entry assets. The asset
-     * response headers must be set before the entry stream is sent,
-     * so the type cannot be sniffed from the content.
-     */
-    private const ENTRY_MIME_TYPES = [
-        'jpg' => 'image/jpeg',
-        'jpeg' => 'image/jpeg',
-        'png' => 'image/png',
-        'gif' => 'image/gif',
-        'webp' => 'image/webp',
-        'svg' => 'image/svg+xml',
-        'ico' => 'image/x-icon',
-        'bmp' => 'image/bmp',
-
-        'mp4' => 'video/mp4',
-        'webm' => 'video/webm',
-
-        'mp3' => 'audio/mpeg',
-        'wav' => 'audio/wav',
-        'ogg' => 'audio/ogg',
-        'oga' => 'audio/ogg',
-        'flac' => 'audio/flac',
-    ];
-
     private PreviewTypeResolver $previewTypeResolver;
 
     public function __construct(PreviewTypeResolver $previewTypeResolver)
@@ -149,20 +124,6 @@ class ZipPreviewService
         fclose($stream);
 
         return [$content, $truncated];
-    }
-
-    /**
-     * Returns the MIME type for an entry based on its extension, with
-     * application/octet-stream as fallback.
-     *
-     * @param string $filename entry path or name inside the archive
-     * @return string MIME type
-     */
-    public function mimeTypeFor(string $filename): string
-    {
-        $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
-
-        return self::ENTRY_MIME_TYPES[$extension] ?? 'application/octet-stream';
     }
 
     /**
