@@ -4,6 +4,7 @@
         "php": "^7.4|^8.0",
         "ext-iconv": "*",
         "ext-fileinfo": "*",
+        "ext-zip": "*",
         "ckr/arraymerger": "dev-master",
         "composer/package-versions-deprecated": "1.11.99.4",
         "doctrine/annotations": "^2.0",

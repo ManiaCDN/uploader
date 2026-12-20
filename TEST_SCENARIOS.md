@@ -24,6 +24,7 @@
 - CSRF protection on review form
 - Access restriction for non-admin users
 - Admin file preview (iteration 1): `Preview` column before `Download`, preview page for image/video/audio/text, inline asset endpoint with nosniff/no-store headers, unsupported types get no button (`AdminPreviewTest.php`)
+- Admin file preview (iteration 2): ZIP index preview via `ZipArchive` — root/subdirectory listing, implicit + explicit directory entries, `zip_path` navigation, 5-file default limit with `?limit=` clamp, traversal/absolute-path rejection, corrupt archive 404, non-admin forbidden (`AdminZipPreviewTest.php`; uses a real temp dir because `ZipArchive` does not support `vfs://`)
 
 ### 4. LOC File Download Tests (`LocDownloadTest.php`)
 - ZIP file creation for .loc files (`maennchen/zipstream-php` via `BrowseController::downloadLocsAction`)

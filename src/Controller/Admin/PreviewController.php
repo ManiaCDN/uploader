@@ -3,14 +3,16 @@
  * Admin-only file preview for the review workflow.
  *
  * Iteration 1 serves native browser previews (images, video, audio)
- * plus an escaped, truncated text viewer. Converted formats
- * (zip, dds, mux, ...) are handled in later iterations.
+ * plus an escaped, truncated text viewer. Iteration 2 adds a
+ * read-only ZIP directory index. Converted formats (dds, mux, ...)
+ * are handled in later iterations.
  */
 
 namespace App\Controller\Admin;
 
 use App\Entity\Path;
 use App\Service\PreviewTypeResolver;
+use App\Service\ZipPreviewService;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -29,13 +31,16 @@ class PreviewController extends AbstractController
 
     private AuthorizationCheckerInterface $authChecker;
     private PreviewTypeResolver $previewTypeResolver;
+    private ZipPreviewService $zipPreviewService;
 
     public function __construct(
         AuthorizationCheckerInterface $authChecker,
-        PreviewTypeResolver $previewTypeResolver
+        PreviewTypeResolver $previewTypeResolver,
+        ZipPreviewService $zipPreviewService
     ) {
         $this->authChecker = $authChecker;
         $this->previewTypeResolver = $previewTypeResolver;
+        $this->zipPreviewService = $zipPreviewService;
     }
 
     /**
@@ -57,11 +62,23 @@ class PreviewController extends AbstractController
             [$text, $textTruncated] = $this->readTextPreview($path);
         }
 
+        $zipListing = null;
+        if (PreviewTypeResolver::TYPE_ZIP === $previewType) {
+            $query = $request->query->all();
+            $zipPath = $query['zip_path'] ?? '';
+            $zipListing = $this->loadZipListing(
+                $path,
+                $request,
+                is_string($zipPath) ? $zipPath : ''
+            );
+        }
+
         return $this->render('admin/review/preview.html.twig', [
             'file' => $path->getString(),
             'preview_type' => $previewType,
             'text' => $text,
             'text_truncated' => $textTruncated,
+            'zip_listing' => $zipListing,
         ]);
     }
 
@@ -147,6 +164,53 @@ class PreviewController extends AbstractController
         }
 
         return $previewType;
+    }
+
+    /**
+     * Loads the ZIP directory listing for the preview page.
+     *
+     * @param Path $path validated path of the archive
+     * @param Request $request current request, used for the "limit" parameter
+     * @param string $zipPath requested directory inside the archive
+     * @return array directory listing from ZipPreviewService
+     * @throws NotFoundHttpException for unsafe zip_path values or
+     *                               unreadable/corrupt archives
+     */
+    private function loadZipListing(Path $path, Request $request, string $zipPath): array
+    {
+        try {
+            return $this->zipPreviewService->getDirectoryListing(
+                $path->getAbsolutePath(),
+                $zipPath,
+                $this->resolveZipLimit($request)
+            );
+        } catch (\InvalidArgumentException $e) {
+            throw new NotFoundHttpException('Invalid ZIP path.', $e);
+        } catch (\RuntimeException $e) {
+            throw new NotFoundHttpException('Not a readable ZIP archive.', $e);
+        }
+    }
+
+    /**
+     * Reads and clamps the "limit" query parameter for ZIP listings.
+     *
+     * @param Request $request
+     * @return int between 1 and ZipPreviewService::MAX_LIMIT
+     */
+    private function resolveZipLimit(Request $request): int
+    {
+        $limit = $request->query->get('limit');
+
+        if (null === $limit) {
+            return ZipPreviewService::DEFAULT_LIMIT;
+        }
+
+        $limit = filter_var($limit, FILTER_VALIDATE_INT);
+        if (false === $limit) {
+            return ZipPreviewService::DEFAULT_LIMIT;
+        }
+
+        return max(1, min(ZipPreviewService::MAX_LIMIT, (int) $limit));
     }
 
     /**
