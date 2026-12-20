@@ -30,9 +30,7 @@ class ZipPreviewService
      *     path: string,
      *     parent: string|null,
      *     directories: array<int, array{name: string, path: string}>,
-     *     directories_total: int,
-     *     files: array<int, array{name: string, path: string, size: int, modified: int, preview_type: string|null}>,
-     *     files_total: int
+     *     files: array<int, array{name: string, path: string, size: int, modified: int, preview_type: string|null}>
      * }
      * @throws \InvalidArgumentException when $zipPath is not a safe archive path
      * @throws \RuntimeException when the archive cannot be opened
@@ -58,8 +56,9 @@ class ZipPreviewService
      *
      * @param string $archivePath absolute path of the .zip file
      * @param string $entryPath file path inside the archive
-     * @return array{archive: \ZipArchive, index: int, path: string}
-     *         index is the ZipArchive entry index, path the normalized
+     * @return array{archive: \ZipArchive, name: string, path: string}
+     *         name is the raw entry name as stored in the archive
+     *         (required by ZipArchive::getStream()), path the normalized
      *         entry path inside the archive
      * @throws \InvalidArgumentException when the path is unsafe or the
      *                                   entry does not exist or is a directory
@@ -74,13 +73,13 @@ class ZipPreviewService
 
         $archive = $this->openArchive($archivePath);
 
-        $index = $this->findEntryIndex($archive, $entryPath);
-        if (null === $index) {
+        $name = $this->findEntryName($archive, $entryPath);
+        if (null === $name) {
             $archive->close();
             throw new \InvalidArgumentException('ZIP entry not found.');
         }
 
-        return ['archive' => $archive, 'index' => $index, 'path' => $entryPath];
+        return ['archive' => $archive, 'name' => $name, 'path' => $entryPath];
     }
 
     /**
@@ -88,17 +87,12 @@ class ZipPreviewService
      * stay open while the stream is consumed.
      *
      * @param \ZipArchive $archive opened archive
-     * @param int $index entry index from openEntry()/statIndex()
+     * @param string $name raw entry name as stored in the archive
      * @return resource|false stream resource or false on failure
      */
-    public function getEntryStream(\ZipArchive $archive, int $index)
+    public function getEntryStream(\ZipArchive $archive, string $name)
     {
-        $stat = $archive->statIndex($index);
-        if (false === $stat) {
-            return false;
-        }
-
-        return $archive->getStream((string) $stat['name']);
+        return $archive->getStream($name);
     }
 
     /**
@@ -106,14 +100,14 @@ class ZipPreviewService
      * entry was truncated.
      *
      * @param \ZipArchive $archive opened archive
-     * @param int $index entry index from openEntry()/statIndex()
+     * @param string $name raw entry name as stored in the archive
      * @param int $maxBytes maximum number of bytes to read
      * @return array{0: string, 1: bool} content and truncation flag
      * @throws \RuntimeException when the entry stream cannot be opened
      */
-    public function readEntryText(\ZipArchive $archive, int $index, int $maxBytes): array
+    public function readEntryText(\ZipArchive $archive, string $name, int $maxBytes): array
     {
-        $stream = $this->getEntryStream($archive, $index);
+        $stream = $this->getEntryStream($archive, $name);
         if (false === $stream) {
             throw new \RuntimeException('Cannot read ZIP entry.');
         }
@@ -177,15 +171,16 @@ class ZipPreviewService
     }
 
     /**
-     * Finds the index of a file entry by its normalized path.
-     * Directory entries (names ending in "/") never match, so
-     * directories are not valid preview entries.
+     * Finds a file entry by its normalized path and returns its raw
+     * stored name (as required by ZipArchive::getStream()). Directory
+     * entries (names ending in "/") never match, so directories are not
+     * valid preview entries.
      *
      * @param \ZipArchive $archive opened archive
      * @param string $entryPath normalized entry path
-     * @return int|null entry index or null when not found
+     * @return string|null raw entry name or null when not found
      */
-    private function findEntryIndex(\ZipArchive $archive, string $entryPath): ?int
+    private function findEntryName(\ZipArchive $archive, string $entryPath): ?string
     {
         $entryCount = $archive->numFiles;
         for ($i = 0; $i < $entryCount; $i++) {
@@ -200,7 +195,7 @@ class ZipPreviewService
             }
 
             if ($name === $entryPath) {
-                return $i;
+                return (string) $stat['name'];
             }
         }
 
@@ -235,7 +230,6 @@ class ZipPreviewService
         $prefix = '' === $zipPath ? '' : $zipPath . '/';
         $directories = [];
         $files = [];
-        $filesTotal = 0;
 
         $entryCount = $archive->numFiles;
         for ($i = 0; $i < $entryCount; $i++) {
@@ -273,7 +267,6 @@ class ZipPreviewService
                 continue;
             }
 
-            $filesTotal++;
             $files[] = [
                 'name' => $rest,
                 'path' => $prefix . $rest,
@@ -305,9 +298,7 @@ class ZipPreviewService
             'path' => $zipPath,
             'parent' => $parent,
             'directories' => $directoryList,
-            'directories_total' => count($directoryList),
             'files' => $files,
-            'files_total' => $filesTotal,
         ];
     }
 }

@@ -112,7 +112,11 @@ class PreviewController extends AbstractController
             return $this->streamZipEntryAsset($path, $entry);
         }
 
-        $this->resolvePreviewType($path);
+        $previewType = $this->resolvePreviewType($path);
+        if (PreviewTypeResolver::TYPE_ZIP === $previewType) {
+            // a ZIP's "asset" is its directory index, not raw bytes
+            throw new NotFoundHttpException('ZIP archives have no file asset.');
+        }
 
         $absolutePath = $path->getAbsolutePath();
 
@@ -120,13 +124,7 @@ class PreviewController extends AbstractController
         $mimeType = $finfo->file($absolutePath) ?: 'application/octet-stream';
 
         $response = new BinaryFileResponse($absolutePath);
-        $response->headers->set('Content-Type', $mimeType);
-        $response->headers->set('X-Content-Type-Options', 'nosniff');
-        $response->headers->set('Cache-Control', 'private, no-store, must-revalidate');
-        $response->setContentDisposition(
-            ResponseHeaderBag::DISPOSITION_INLINE,
-            basename($path->getString())
-        );
+        $this->setInlineHeaders($response, $mimeType, basename($path->getString()));
 
         return $response;
     }
@@ -230,7 +228,7 @@ class PreviewController extends AbstractController
                 try {
                     [$text, $textTruncated] = $this->zipPreviewService->readEntryText(
                         $archive,
-                        $context['index'],
+                        $context['name'],
                         self::TEXT_PREVIEW_MAX_BYTES
                     );
                 } catch (\RuntimeException $e) {
@@ -272,7 +270,7 @@ class PreviewController extends AbstractController
 
         $stream = $this->zipPreviewService->getEntryStream(
             $context['archive'],
-            $context['index']
+            $context['name']
         );
         if (false === $stream) {
             $context['archive']->close();
@@ -297,6 +295,20 @@ class PreviewController extends AbstractController
 
         $response = new BinaryFileResponse($tempFile);
         $response->deleteFileAfterSend();
+        $this->setInlineHeaders($response, $mimeType, $filename);
+
+        return $response;
+    }
+
+    /**
+     * Sets the headers shared by all inline preview assets.
+     *
+     * @param BinaryFileResponse $response
+     * @param string $mimeType
+     * @param string $filename
+     */
+    private function setInlineHeaders(BinaryFileResponse $response, string $mimeType, string $filename): void
+    {
         $response->headers->set('Content-Type', $mimeType);
         $response->headers->set('X-Content-Type-Options', 'nosniff');
         $response->headers->set('Cache-Control', 'private, no-store, must-revalidate');
@@ -304,8 +316,6 @@ class PreviewController extends AbstractController
             ResponseHeaderBag::DISPOSITION_INLINE,
             $filename
         );
-
-        return $response;
     }
 
     /**
@@ -348,7 +358,7 @@ class PreviewController extends AbstractController
      *
      * @param Path $path validated path of the outer file
      * @param mixed $entry raw "entry" query parameter
-     * @return array{archive: \ZipArchive, index: int, path: string, preview_type: string}
+     * @return array{archive: \ZipArchive, name: string, path: string, preview_type: string}
      * @throws NotFoundHttpException
      */
     private function resolveZipEntry(Path $path, $entry): array
