@@ -18,8 +18,10 @@ class PreviewTypeResolver
     public const TYPE_ZIP = 'zip';
 
     private const EXTENSION_MAP = [
-        // native images
+        // native images; dds is converted to PNG on the fly by
+        // ImagePreviewConverter when the asset is requested
         'jpg' => self::TYPE_IMAGE,
+        'dds' => self::TYPE_IMAGE,
         'jpeg' => self::TYPE_IMAGE,
         'png' => self::TYPE_IMAGE,
         'gif' => self::TYPE_IMAGE,
