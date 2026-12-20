@@ -13,6 +13,7 @@
 namespace App\Controller\Admin;
 
 use App\Entity\Path;
+use App\Service\AudioPreviewService;
 use App\Service\ImagePreviewConverter;
 use App\Service\PreviewTypeResolver;
 use App\Service\ZipPreviewService;
@@ -36,17 +37,20 @@ class PreviewController extends AbstractController
     private PreviewTypeResolver $previewTypeResolver;
     private ZipPreviewService $zipPreviewService;
     private ImagePreviewConverter $imagePreviewConverter;
+    private AudioPreviewService $audioPreviewService;
 
     public function __construct(
         AuthorizationCheckerInterface $authChecker,
         PreviewTypeResolver $previewTypeResolver,
         ZipPreviewService $zipPreviewService,
-        ImagePreviewConverter $imagePreviewConverter
+        ImagePreviewConverter $imagePreviewConverter,
+        AudioPreviewService $audioPreviewService
     ) {
         $this->authChecker = $authChecker;
         $this->previewTypeResolver = $previewTypeResolver;
         $this->zipPreviewService = $zipPreviewService;
         $this->imagePreviewConverter = $imagePreviewConverter;
+        $this->audioPreviewService = $audioPreviewService;
     }
 
     /**
@@ -76,6 +80,11 @@ class PreviewController extends AbstractController
             [$text, $textTruncated] = $this->readTextPreview($path);
         }
 
+        $audioTags = null;
+        if (PreviewTypeResolver::TYPE_AUDIO === $previewType) {
+            $audioTags = $this->readAudioTags($path->getAbsolutePath());
+        }
+
         $zipListing = null;
         if (PreviewTypeResolver::TYPE_ZIP === $previewType) {
             $query = $request->query->all();
@@ -94,6 +103,7 @@ class PreviewController extends AbstractController
             'text_truncated' => $textTruncated,
             'zip_listing' => $zipListing,
             'asset_params' => ['file' => $path->getString()],
+            'audio_tags' => $audioTags,
         ]);
     }
 
@@ -126,6 +136,10 @@ class PreviewController extends AbstractController
 
         if ($this->imagePreviewConverter->supportsConversion($path->getString())) {
             return $this->convertedImageResponse($absolutePath, basename($path->getString()));
+        }
+
+        if ($this->audioPreviewService->supportsConversion($path->getString())) {
+            return $this->convertedAudioResponse($absolutePath, basename($path->getString()));
         }
 
         $finfo = new \finfo(FILEINFO_MIME);
@@ -230,6 +244,7 @@ class PreviewController extends AbstractController
 
         $text = null;
         $textTruncated = false;
+        $audioTags = null;
         try {
             $archive = $context['archive'];
             if (PreviewTypeResolver::TYPE_TEXT === $context['preview_type']) {
@@ -242,6 +257,8 @@ class PreviewController extends AbstractController
                 } catch (\RuntimeException $e) {
                     throw new NotFoundHttpException('ZIP entry not readable.', $e);
                 }
+            } elseif (PreviewTypeResolver::TYPE_AUDIO === $context['preview_type']) {
+                $audioTags = $this->readZipEntryAudioTags($archive, $context);
             }
         } finally {
             $context['archive']->close();
@@ -258,6 +275,7 @@ class PreviewController extends AbstractController
                 'file' => $path->getString(),
                 'entry' => $context['path'],
             ],
+            'audio_tags' => $audioTags,
         ]);
     }
 
@@ -306,6 +324,14 @@ class PreviewController extends AbstractController
             }
         }
 
+        if ($this->audioPreviewService->supportsConversion($context['path'])) {
+            try {
+                return $this->convertedAudioResponse($tempFile, basename($context['path']));
+            } finally {
+                unlink($tempFile);
+            }
+        }
+
         $finfo = new \finfo(FILEINFO_MIME);
         $mimeType = $finfo->file($tempFile) ?: 'application/octet-stream';
 
@@ -337,6 +363,67 @@ class PreviewController extends AbstractController
         $this->setInlineHeaders($response, 'image/png', $filename);
 
         return $response;
+    }
+
+    /**
+     * Converts a MUX file to OGG and wraps the blob in an inline
+     * response.
+     *
+     * @param string $absolutePath path of the source .mux file
+     * @param string $filename download filename hint
+     * @return Response
+     * @throws NotFoundHttpException when the conversion fails
+     */
+    private function convertedAudioResponse(string $absolutePath, string $filename): Response
+    {
+        try {
+            $ogg = $this->audioPreviewService->convertToOgg($absolutePath);
+        } catch (\RuntimeException $e) {
+            throw new NotFoundHttpException('Audio conversion failed.', $e);
+        }
+
+        $response = new Response($ogg);
+        $this->setInlineHeaders($response, 'audio/ogg', $filename);
+
+        return $response;
+    }
+
+    /**
+     * Reads audio tags for a regular file. Returns null when the
+     * metadata cannot be determined so the player still works.
+     *
+     * @param string $absolutePath
+     * @return array<string, string>|null
+     */
+    private function readAudioTags(string $absolutePath): ?array
+    {
+        try {
+            return $this->audioPreviewService->getFileMetadata($absolutePath);
+        } catch (\Exception $e) {
+            return null;
+        }
+    }
+
+    /**
+     * Reads audio tags for a ZIP entry. The entry stream is consumed
+     * by the service; returns null when analysis fails.
+     *
+     * @param \ZipArchive $archive opened archive
+     * @param array{archive: \ZipArchive, name: string, path: string, preview_type: string} $context
+     * @return array<string, string>|null
+     */
+    private function readZipEntryAudioTags(\ZipArchive $archive, array $context): ?array
+    {
+        $stream = $this->zipPreviewService->getEntryStream($archive, $context['name']);
+        if (false === $stream) {
+            return null;
+        }
+
+        try {
+            return $this->audioPreviewService->getStreamMetadata($stream, $context['path']);
+        } catch (\Exception $e) {
+            return null;
+        }
     }
 
     /**

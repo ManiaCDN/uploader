@@ -33,10 +33,12 @@ class PreviewTypeResolver
         'mp4' => self::TYPE_VIDEO,
         'webm' => self::TYPE_VIDEO,
 
-        // native audio
+        // native audio; mux is converted to OGG on the fly by
+        // AudioPreviewService when the asset is requested
         'mp3' => self::TYPE_AUDIO,
         'wav' => self::TYPE_AUDIO,
         'ogg' => self::TYPE_AUDIO,
+        'mux' => self::TYPE_AUDIO,
 
         // text-like files
         'js' => self::TYPE_TEXT,

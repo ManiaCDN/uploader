@@ -21,6 +21,18 @@
         {% elseif preview_type == 'audio' %}
             <audio controls
                    src="{{ path('admin_review_preview_asset', asset_params) }}"></audio>
+            {% if audio_tags %}
+                <table class="table table-condensed" style="max-width: 30em; margin: 1em auto 0;">
+                    <tbody>
+                        {% for label, value in audio_tags %}
+                            <tr>
+                                <td class="text-right"><strong>{{ label }}</strong></td>
+                                <td class="text-left">{{ value }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            {% endif %}
         {% elseif preview_type == 'text' %}
             {% if text_truncated %}
                 <div class="alert alert-warning">
