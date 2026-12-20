@@ -8,16 +8,16 @@
     "packages": [
         {
             "name": "askuri/muxconvert",
-            "version": "v0.1.0",
+            "version": "v0.1.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/askuri/muxconvert-php.git",
-                "reference": "cb47e0a83e10b2096921a618424e1c89bac8da81"
+                "reference": "58a2dc3d55b930d8acc7f50f9b0afc194a770782"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/askuri/muxconvert-php/zipball/cb47e0a83e10b2096921a618424e1c89bac8da81",
-                "reference": "cb47e0a83e10b2096921a618424e1c89bac8da81",
+                "url": "https://api.github.com/repos/askuri/muxconvert-php/zipball/58a2dc3d55b930d8acc7f50f9b0afc194a770782",
+                "reference": "58a2dc3d55b930d8acc7f50f9b0afc194a770782",
                 "shasum": ""
             },
             "require": {
@@ -58,10 +58,10 @@
             ],
             "support": {
                 "issues": "https://github.com/askuri/muxconvert-php/issues",
-                "source": "https://github.com/askuri/muxconvert-php/tree/master"
+                "source": "https://github.com/askuri/muxconvert-php/tree/v0.1.1"
             },
-            "time": "2020-07-12T12:21:01+00:00",
-            "published-time": "2020-07-12T12:44:45+00:00"
+            "time": "2026-12-20T15:01:22+00:00",
+            "published-time": "2026-12-20T15:07:49+00:00"
         },
         {
             "name": "ckr/arraymerger",
